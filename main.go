@@ -186,6 +186,16 @@ func handlerAddFeed(s *state, cmd command) error {
 	if err != nil {
 		return fmt.Errorf("Couldn't fetch feed: %w\n", err)
 	}
+
+	// Create a feed follow for the newly created feed
+	_, err = s.db.CreateFeedFollow(context.Background(), database.CreateFeedFollowParams{
+		ID: uuid.New(),
+		CreatedAt: time.Now(),
+		UserID: currentUser.ID,
+		FeedID: f.ID,
+	})
+	fmt.Printf("Followed feed %s for user %s\n", f.Name, s.cfg.CurrentUserName)
+	fmt.Printf("Feed added successfully\n")
 	
 	return nil
 }
@@ -201,6 +211,55 @@ func handlerFeeds(s *state, cmd command) error {
 			return fmt.Errorf("Couldn't get user: %w\n", err)
 		}
 		fmt.Printf("- %s (%s): %s\n", f.Name, user.Name, f.Url)
+	}
+	return nil
+}
+
+func handlerFollow(s *state, cmd command) error {
+	// syntax: follow <url>
+	if len(cmd.args)!=1 {
+		return fmt.Errorf("Wrong syntax: %s <url>\n", cmd.name)
+	}
+	// get current user id
+	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	if err != nil {
+		return fmt.Errorf("Couldn't get current user: %w\n", err)
+	}
+	// check if feed already exists
+	feed, err := s.db.GetFeedByURL(context.Background(), cmd.args[0])
+	if err != nil {
+		return fmt.Errorf("Couldn't get feed: %w\nRegister it first\n", err)
+	}
+	// follow the feed
+	_, err = s.db.CreateFeedFollow(context.Background(), database.CreateFeedFollowParams{
+		ID: uuid.New(),
+		CreatedAt: time.Now(),
+		UserID: currentUser.ID,
+		FeedID: feed.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("Couldn't follow feed: %w\n", err)
+	}
+	fmt.Printf("Followed feed %s for user %s\n", feed.Name, s.cfg.CurrentUserName)
+	return nil
+}
+
+func handlerFollowing(s *state, cmd command) error {
+	// get current user id
+	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	if err != nil {
+		return fmt.Errorf("Couldn't get current user: %w\n", err)
+	}
+	// get all feeds followed by current user
+	feeds, err := s.db.GetFeedFollowsForUser(context.Background(), currentUser.ID)
+	if err != nil {
+		return fmt.Errorf("Couldn't get feeds: %w\n", err)
+	}
+	for i, f := range feeds {
+		if i==0 {
+			fmt.Printf("Feeds followed by %s:\n", s.cfg.CurrentUserName)
+		}
+		fmt.Printf("%d - %s\n", i+1, f.FeedName)
 	}
 	return nil
 }
@@ -228,5 +287,7 @@ func initializeCommands() *commands {
 	c.register("agg", handlerAgg)
 	c.register("addfeed", handlerAddFeed)
 	c.register("feeds", handlerFeeds)
+	c.register("follow", handlerFollow)
+	c.register("following",handlerFollowing)
 	return c
 }
