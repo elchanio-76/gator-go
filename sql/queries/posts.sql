@@ -20,4 +20,4 @@ WHERE f.id IN (
     WHERE u.id = $1
 )
 ORDER BY p.published_at DESC
-LIMIT $2;
+LIMIT $2 OFFSET $3;

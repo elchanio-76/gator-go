@@ -110,12 +110,13 @@ WHERE f.id IN (
     WHERE u.id = $1
 )
 ORDER BY p.published_at DESC
-LIMIT $2
+LIMIT $2 OFFSET $3
 `
 
 type GetPostsForUserParams struct {
-	ID    uuid.UUID
-	Limit int32
+	ID     uuid.UUID
+	Limit  int32
+	Offset int32
 }
 
 type GetPostsForUserRow struct {
@@ -131,7 +132,7 @@ type GetPostsForUserRow struct {
 }
 
 func (q *Queries) GetPostsForUser(ctx context.Context, arg GetPostsForUserParams) ([]GetPostsForUserRow, error) {
-	rows, err := q.db.QueryContext(ctx, getPostsForUser, arg.ID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, getPostsForUser, arg.ID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}

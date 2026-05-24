@@ -284,23 +284,40 @@ func handlerBrowse(s *state, cmd command, currentUser database.User) error {
 	// browse posts for the current user
 	// usage: browse <num>
 	// default posts if num is not provided: 2
+	// use pagination for more than 5 posts
+
+	if len(cmd.args) > 1 {
+		return fmt.Errorf("Wrong syntax: %s [<num>]\n", cmd.name)
+	}
 	numPosts := 2
 	if len(cmd.args) >= 1 {
 		fmt.Sscanf(cmd.args[0], "%d", &numPosts)
 	}
-	posts, err := s.db.GetPostsForUser(context.Background(), database.GetPostsForUserParams{
-		ID: currentUser.ID,
-		Limit: int32(numPosts),
-	})
-	if err != nil {
-		return fmt.Errorf("Couldn't get posts: %w\n", err)
+	maxPosts := numPosts
+	retrievedPosts := 0
+	for retrievedPosts < maxPosts {
+		posts, err := s.db.GetPostsForUser(context.Background(), database.GetPostsForUserParams{
+			ID: currentUser.ID,
+			Limit: int32(min(5, numPosts)),
+			Offset: int32(retrievedPosts),
+		})
+		if err != nil {
+			return fmt.Errorf("Couldn't get posts: %w\n", err)
+		}
+		for _, p := range posts {
+			fmt.Printf("[%s] - %s\n", p.PublishedAt, p.Title.String)
+			fmt.Printf("Link: %s\n\n", p.Url)
+			fmt.Printf("%s\n", p.Description.String)
+		}
+		retrievedPosts += len(posts)
+		numPosts -= len(posts)
+		if numPosts <= 0 {
+			break
+		}
+		// wait for Enter to be pressed before continuing
+		fmt.Printf("\nPress Enter to continue...\n")
+		fmt.Scanln()
 	}
-	for _, p := range posts {
-		fmt.Printf("[%s] - %s\n", p.PublishedAt, p.Title.String)
-		fmt.Printf("Link: %s\n\n", p.Url)
-		fmt.Printf("%s\n", p.Description.String)
-	}
-
 	return nil
 }
 
