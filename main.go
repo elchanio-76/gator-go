@@ -115,6 +115,41 @@ func handlerReset(s *state, cmd command) error {
 	return nil
 }
 
+func handlerUsers(s *state, cmd command) error {
+	users, err := s.db.GetAllUsers(context.Background())
+	if err != nil {
+		return fmt.Errorf("Couldn't get users: %w\n", err)
+	}
+	for _, u := range users {
+		fmt.Printf("- %s", u.Name)
+		if u.Name == s.cfg.CurrentUserName {
+			fmt.Printf(" (current)\n")
+		} else {
+			fmt.Printf("\n")
+		}
+	}
+	return nil
+}
+
+func handlerAgg(s *state, cmd command) error {
+	var feed *RSSFeed
+	var url string
+	if len(cmd.args)<1 {
+		//return fmt.Errorf("Wrong syntax: %s <url>\n", cmd.name)
+		url = "https://www.wagslane.dev/index.xml" 
+	} else {
+		url = cmd.args[0]
+	}
+
+	feed, err := fetchFeed(context.Background(), url)
+
+	if err != nil {
+		return fmt.Errorf("Couldn't fetch feed: %w\n", err)
+	}
+	printFeed(feed)
+	return nil
+}
+
 func (c *commands) run(s *state, cmd command) error {
 	f, ok := c.cmd[cmd.name]
 	if !ok {
@@ -134,5 +169,7 @@ func initializeCommands() *commands {
 	c.register("login", handlerLogin)
 	c.register("register", handlerRegister)
 	c.register("reset", handlerReset)
+	c.register("users", handlerUsers)
+	c.register("agg", handlerAgg)
 	return c
 }

@@ -9,3 +9,7 @@ WHERE name = $1 LIMIT 1;
 
 -- name: ResetUsers :exec
 TRUNCATE TABLE users;
+
+-- name: GetAllUsers :many
+SELECT * FROM users
+ORDER BY created_at;
