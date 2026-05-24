@@ -143,22 +143,22 @@ func handlerUsers(s *state, cmd command) error {
 }
 
 func handlerAgg(s *state, cmd command) error {
-	var feed *RSSFeed
-	var url string
+	
+	var interval time.Duration
+
 	if len(cmd.args)<1 {
-		//return fmt.Errorf("Wrong syntax: %s <url>\n", cmd.name)
-		url = "https://www.wagslane.dev/index.xml" 
-	} else {
-		url = cmd.args[0]
+		interval, _ = time.ParseDuration("10m")
+	}
+	interval, err := time.ParseDuration(cmd.args[0])
+	if err!=nil {
+		return fmt.Errorf("Invalid interval %s. Please use a valid time duration (e.g., 10m, 1h)", cmd.args[0])
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for ; ; <-ticker.C {
+		scrapeAllFeeds(s)
 	}
 
-	feed, err := fetchFeed(context.Background(), url)
-
-	if err != nil {
-		return fmt.Errorf("Couldn't fetch feed: %w\n", err)
-	}
-	printFeed(feed)
-	return nil
 }
 
 func handlerAddFeed(s *state, cmd command, currentUser database.User) error {
@@ -307,4 +307,24 @@ func initializeCommands() *commands {
 	c.register("following",middlewareLoggedIn(handlerFollowing))
 	c.register("unfollow", middlewareLoggedIn(handlerUnfollow))
 	return c
+}
+
+func scrapeAllFeeds(s *state) {
+	feeds, err := s.db.GetAllFeeds(context.Background())
+	if err != nil {
+		fmt.Printf("Couldn't get feeds: %s\n", err)
+		return
+	}
+	for _, f := range feeds {
+		fmt.Printf("Scraping feed %s\n", f.Name)
+		_, err := fetchFeed(context.Background(), f.Url)
+		if err != nil {
+			fmt.Printf("Couldn't fetch feed: %s\n", err)
+			continue
+		}
+		fmt.Printf("Scraped feed %s\n", f.Name)
+		// wait 1 second between scraping feeds
+		time.Sleep(1 * time.Second)
+	}
+	fmt.Printf("Done scraping all feeds\n")
 }
