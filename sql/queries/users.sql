@@ -8,8 +8,12 @@ SELECT * FROM users
 WHERE name = $1 LIMIT 1;
 
 -- name: ResetUsers :exec
-TRUNCATE TABLE users;
+DELETE FROM users;
 
 -- name: GetAllUsers :many
 SELECT * FROM users
 ORDER BY created_at;
+
+-- name: GetUserByID :one
+SELECT * FROM users 
+WHERE id = $1;

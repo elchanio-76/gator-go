@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -150,6 +151,60 @@ func handlerAgg(s *state, cmd command) error {
 	return nil
 }
 
+func handlerAddFeed(s *state, cmd command) error {
+	// addfeed <name> <url>
+	// adds a new feed to the database under the currently logged in user
+	if len(cmd.args)!=2 {
+
+		return fmt.Errorf("Wrong syntax: %s <name> <url>\n", cmd.name)
+	}
+	// get current user id
+	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	if err != nil {
+		return fmt.Errorf("Couldn't get current user: %w\n", err)
+	}
+	
+	f, err := s.db.CreateFeed(context.Background(), database.CreateFeedParams{
+		ID: uuid.New(),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Name: cmd.args[0],
+		Url: cmd.args[1],
+		UserID: currentUser.ID,
+	})
+	// if feed exists, print notification, but don't return an error
+	if err != nil && strings.Contains(err.Error(),"duplicate key") {
+		fmt.Printf("Feed with name %s already exists\n", cmd.args[0])
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("Couldn't create feed: %w\n", err)
+	}
+	fmt.Printf("Created feed %s with url %s\n", f.Name, f.Url)
+	fmt.Printf("Feed ID: %v\n", f.ID)
+	_, err = fetchFeed(context.Background(), f.Url)
+	if err != nil {
+		return fmt.Errorf("Couldn't fetch feed: %w\n", err)
+	}
+	
+	return nil
+}
+
+func handlerFeeds(s *state, cmd command) error {
+	feeds, err := s.db.GetAllFeeds(context.Background())
+	if err != nil {
+		return fmt.Errorf("Couldn't get feeds: %w\n", err)
+	}
+	for _, f := range feeds {
+		user, err := s.db.GetUserByID(context.Background(), f.UserID)
+		if err != nil {
+			return fmt.Errorf("Couldn't get user: %w\n", err)
+		}
+		fmt.Printf("- %s (%s): %s\n", f.Name, user.Name, f.Url)
+	}
+	return nil
+}
+
 func (c *commands) run(s *state, cmd command) error {
 	f, ok := c.cmd[cmd.name]
 	if !ok {
@@ -171,5 +226,7 @@ func initializeCommands() *commands {
 	c.register("reset", handlerReset)
 	c.register("users", handlerUsers)
 	c.register("agg", handlerAgg)
+	c.register("addfeed", handlerAddFeed)
+	c.register("feeds", handlerFeeds)
 	return c
 }
