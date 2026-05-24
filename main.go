@@ -280,6 +280,30 @@ func handlerUnfollow(s *state, cmd command, currentUser database.User) error {
 	return nil
 }
 
+func handlerBrowse(s *state, cmd command, currentUser database.User) error {
+	// browse posts for the current user
+	// usage: browse <num>
+	// default posts if num is not provided: 2
+	numPosts := 2
+	if len(cmd.args) >= 1 {
+		fmt.Sscanf(cmd.args[0], "%d", &numPosts)
+	}
+	posts, err := s.db.GetPostsForUser(context.Background(), database.GetPostsForUserParams{
+		ID: currentUser.ID,
+		Limit: int32(numPosts),
+	})
+	if err != nil {
+		return fmt.Errorf("Couldn't get posts: %w\n", err)
+	}
+	for _, p := range posts {
+		fmt.Printf("[%s] - %s\n", p.PublishedAt, p.Title.String)
+		fmt.Printf("Link: %s\n\n", p.Url)
+		fmt.Printf("%s\n", p.Description.String)
+	}
+
+	return nil
+}
+
 func (c *commands) run(s *state, cmd command) error {
 	f, ok := c.cmd[cmd.name]
 	if !ok {
@@ -306,6 +330,7 @@ func initializeCommands() *commands {
 	c.register("follow", middlewareLoggedIn(handlerFollow))
 	c.register("following",middlewareLoggedIn(handlerFollowing))
 	c.register("unfollow", middlewareLoggedIn(handlerUnfollow))
+	c.register("browse", middlewareLoggedIn(handlerBrowse))
 	return c
 }
 
@@ -317,10 +342,46 @@ func scrapeAllFeeds(s *state) {
 	}
 	for _, f := range feeds {
 		fmt.Printf("Scraping feed %s\n", f.Name)
-		_, err := fetchFeed(context.Background(), f.Url)
+		fetched, err := fetchFeed(context.Background(), f.Url)
 		if err != nil {
 			fmt.Printf("Couldn't fetch feed: %s\n", err)
 			continue
+		}
+		// Save feed posts to the database
+		for _, feedItem := range fetched.Channel.Item {
+			if feedItem.Title == "" {
+				continue
+			}
+			parseTime, err := time.Parse(time.RFC1123Z, feedItem.PubDate)
+			if err != nil {
+				fmt.Printf("Couldn't parse time: %s\n", err)
+				continue
+			}
+			_, err = s.db.CreatePost(context.Background(), database.CreatePostParams{
+				ID: uuid.New(),
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+				Title: sql.NullString{
+        	String: feedItem.Title,
+        	Valid:  feedItem.Title != "",
+    		},
+				Description: sql.NullString{
+					String: feedItem.Description,
+					Valid:  feedItem.Description != "",
+				},
+				PublishedAt: parseTime,
+				Url: feedItem.Link,
+				FeedID: f.ID,
+			})
+			if err != nil {
+				if strings.Contains(err.Error(), "duplicate key") {
+					// Post already exists, skip it
+					continue
+				}
+				fmt.Printf("Couldn't create post: %s\n", err)
+				continue
+			}
+			fmt.Printf("Created post %s from feed %s\n", feedItem.Title, f.Name)
 		}
 		fmt.Printf("Scraped feed %s\n", f.Name)
 		// wait 1 second between scraping feeds
