@@ -68,6 +68,16 @@ func main() {
 	
 }
 
+func middlewareLoggedIn(handler func(s *state, cmd command, user database.User) error) func(*state, command) error {
+	return func(s *state, cmd command) error {
+		currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+		if err != nil {
+			return fmt.Errorf("Please login first: %w\n", err)
+		}
+		return handler(s, cmd, currentUser)
+	}
+}
+
 func handlerLogin(s *state, cmd command) error {
 
 	if len(cmd.args)!=1 {
@@ -151,17 +161,12 @@ func handlerAgg(s *state, cmd command) error {
 	return nil
 }
 
-func handlerAddFeed(s *state, cmd command) error {
+func handlerAddFeed(s *state, cmd command, currentUser database.User) error {
 	// addfeed <name> <url>
 	// adds a new feed to the database under the currently logged in user
 	if len(cmd.args)!=2 {
 
 		return fmt.Errorf("Wrong syntax: %s <name> <url>\n", cmd.name)
-	}
-	// get current user id
-	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-	if err != nil {
-		return fmt.Errorf("Couldn't get current user: %w\n", err)
 	}
 	
 	f, err := s.db.CreateFeed(context.Background(), database.CreateFeedParams{
@@ -215,16 +220,12 @@ func handlerFeeds(s *state, cmd command) error {
 	return nil
 }
 
-func handlerFollow(s *state, cmd command) error {
+func handlerFollow(s *state, cmd command, currentUser database.User) error {
 	// syntax: follow <url>
 	if len(cmd.args)!=1 {
 		return fmt.Errorf("Wrong syntax: %s <url>\n", cmd.name)
 	}
-	// get current user id
-	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-	if err != nil {
-		return fmt.Errorf("Couldn't get current user: %w\n", err)
-	}
+	
 	// check if feed already exists
 	feed, err := s.db.GetFeedByURL(context.Background(), cmd.args[0])
 	if err != nil {
@@ -244,12 +245,8 @@ func handlerFollow(s *state, cmd command) error {
 	return nil
 }
 
-func handlerFollowing(s *state, cmd command) error {
-	// get current user id
-	currentUser, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-	if err != nil {
-		return fmt.Errorf("Couldn't get current user: %w\n", err)
-	}
+func handlerFollowing(s *state, cmd command, currentUser database.User) error {
+	
 	// get all feeds followed by current user
 	feeds, err := s.db.GetFeedFollowsForUser(context.Background(), currentUser.ID)
 	if err != nil {
@@ -261,6 +258,25 @@ func handlerFollowing(s *state, cmd command) error {
 		}
 		fmt.Printf("%d - %s\n", i+1, f.FeedName)
 	}
+	return nil
+}
+
+func handlerUnfollow(s *state, cmd command, currentUser database.User) error {
+	if len(cmd.args)!=1 {
+		return fmt.Errorf("Wrong syntax: %s <url>\n", cmd.name)
+	}
+	feed, err := s.db.GetFeedByURL(context.Background(), cmd.args[0])
+	if err != nil {
+		return fmt.Errorf("Couldn't get feed: %w\n", err)
+	}
+	err = s.db.DeleteFeedFollow(context.Background(), database.DeleteFeedFollowParams{
+		UserID: currentUser.ID,
+		FeedID: feed.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("Couldn't unfollow feed: %w\n", err)
+	}
+	fmt.Printf("Unfollowed feed %s for user %s\n", feed.Name, s.cfg.CurrentUserName)
 	return nil
 }
 
@@ -285,9 +301,10 @@ func initializeCommands() *commands {
 	c.register("reset", handlerReset)
 	c.register("users", handlerUsers)
 	c.register("agg", handlerAgg)
-	c.register("addfeed", handlerAddFeed)
+	c.register("addfeed", middlewareLoggedIn(handlerAddFeed))
 	c.register("feeds", handlerFeeds)
-	c.register("follow", handlerFollow)
-	c.register("following",handlerFollowing)
+	c.register("follow", middlewareLoggedIn(handlerFollow))
+	c.register("following",middlewareLoggedIn(handlerFollowing))
+	c.register("unfollow", middlewareLoggedIn(handlerUnfollow))
 	return c
 }
